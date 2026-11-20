@@ -1,8 +1,9 @@
 # web-chat
 
 Ed running a model entirely in the browser. The page talks to a Web Worker
-that owns one `Ed` instance compiled to `wasm32-unknown-unknown`. Nothing you
-type is sent to a server.
+that owns one model, compiled to `wasm32-unknown-unknown`. Nothing you type is
+sent to a server. Inference runs on [vectoron](https://github.com/setoelkahfi/vectoron):
+it loads the GGUF file, runs the Qwen2 forward pass and samples tokens.
 
 ## Build and run
 
@@ -16,12 +17,9 @@ python3 -m http.server -d www 8080
 Open <http://localhost:8080>. No bundler, npm or special headers are needed.
 Cache Storage needs a secure context, which `localhost` counts as.
 
-The browser engine comes from `onde` 1.5.0 on crates.io. To try a local `onde`
-checkout instead, pass a patch through to cargo:
-
-```bash
-./build.sh --config 'patch.crates-io.onde.path="../../../onde"'
-```
+`vectoron` comes from its `feature/v1` branch as a git dependency (see
+`Cargo.toml`). To build against a local checkout instead, change that line to
+`vectoron = { path = "../../../onde-vectoron" }`.
 
 ## Deploy
 
@@ -49,23 +47,29 @@ from disk without downloading again. **Remove model** in the footer deletes it.
 
 ## Phones and tablets
 
-Loading the model peaks at about three times the file in memory (the cached
-bytes, the copy handed to the engine, and the tensors built from it), so a bit
-over 1 GB. Mobile browsers kill the tab before that. On phones and tablets the
-page shows a warning instead of starting, with a link to Siti AI in the App
-Store or Google Play (Onde in a native app) and a **Try anyway** button. The
-same warning appears on any device whose previous visit was killed while the
-model was loading. Lowering the peak is work for onde's `web_store`.
+Loading copies the cached file into wasm memory once, and vectoron computes
+with the quantized weights in place. The peak is therefore about twice the file
+(the JS buffer plus the wasm copy) until the browser frees the JS buffer, so
+roughly 800 MB. That figure comes from the code; it has not been profiled. The
+earlier engine peaked at over 1 GB, and mobile browsers still kill the tab
+around these sizes. On phones and tablets the page shows a warning instead of
+starting, with a link to Siti AI in the App Store or Google Play (Onde in a
+native app) and a **Try anyway** button. The same warning appears on any device
+whose previous visit was killed while the model was loading.
 
 ## Speed
 
-Inference is CPU only, single threaded, using WebAssembly SIMD. Expect one to three
-tokens per second on a laptop (measured 1.2 to 2.5 on an Apple Silicon Mac). Stop ends the worker and starts a new one, so it
-also resets the conversation.
+Inference is CPU only, single threaded, using WebAssembly SIMD. On an Apple
+Silicon Mac a reply ran at 3.9 to 5.1 tokens per second, counting the prompt.
+A follow-up only runs the new part of the prompt, because the conversation's
+earlier tokens stay in the model's cache. Stop ends the worker and starts a new
+one, so it also resets the conversation.
 
 ## Layout
 
-- `src/lib.rs`: the wasm-bindgen API (`WebChat`) around `Ed`.
+- `src/lib.rs`: the wasm-bindgen API (`WebChat`).
+- `src/chat.rs`: the conversation, its ChatML prompt and streaming generation.
+- `src/store.rs`: downloads and caches the model and tokenizer in Cache Storage.
 - `www/worker.js`: owns the wasm module and the `WebChat`.
 - `www/main.js`, `index.html`, `style.css`: the UI.
 
