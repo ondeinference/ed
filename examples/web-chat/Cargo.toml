@@ -12,9 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The inference engine: GGUF loading, the Qwen2 forward pass and sampling.
-# A local checkout until feature/v1 is published; switch the URL to
-# https://github.com/setoelkahfi/vectoron when it is pushed.
-vectoron = { git = "file:///Users/setoelkahfi/Repositories/onde-vectoron", branch = "feature/v1" }
+vectoron = "0.2"
 tokenizers = { version = "0.22", default-features = false, features = ["unstable_wasm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
