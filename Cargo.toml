@@ -9,6 +9,7 @@ members = [
     "crates/ed-acp-tauri",
     "crates/ed-acp-tui",
     "crates/ed-acp-testkit",
+    "crates/ed-a2a",
     "crates/ed-onde-account",
     "crates/ed-claude",
     "uniffi-bindgen",
@@ -57,6 +58,7 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 tokio-util = "0.7"
 futures = "0.3"
 anyhow = "1"
+axum = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
@@ -70,6 +72,7 @@ ed-acp = { version = "1.5.0", path = "crates/ed-acp" }
 ed-acp-tauri = { version = "1.5.0", path = "crates/ed-acp-tauri" }
 ed-acp-tui = { version = "1.5.0", path = "crates/ed-acp-tui" }
 ed-acp-testkit = { version = "1.5.0", path = "crates/ed-acp-testkit" }
+ed-a2a = { version = "1.5.0", path = "crates/ed-a2a" }
 ed-onde-account = { version = "1.5.0", path = "crates/ed-onde-account" }
 ed-claude = { version = "1.5.0", path = "crates/ed-claude" }
 
