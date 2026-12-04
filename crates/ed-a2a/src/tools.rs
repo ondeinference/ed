@@ -7,7 +7,7 @@ use ed_acp::{function_def, DescribeCtx, ToolCtx, ToolOutcome, Toolset};
 use serde_json::{json, Value};
 
 use crate::client::{A2aClient, A2aPeer};
-use crate::types::{Part, Task, TaskState};
+use a2a::{Part, PartContent, Task, TaskState};
 
 const LIST: &str = "a2a_list_agents";
 const SEND: &str = "a2a_send_message";
@@ -70,9 +70,11 @@ pub fn parse_peers(raw: &str) -> Vec<A2aPeer> {
 
 /// What the model reads of one part: its text, or its structured data as JSON.
 fn part_text(part: &Part) -> Option<String> {
-    part.text
-        .clone()
-        .or_else(|| part.data.as_ref().map(|d| d.to_string()))
+    match &part.content {
+        PartContent::Text(text) => Some(text.clone()),
+        PartContent::Data(data) => Some(data.to_string()),
+        _ => None,
+    }
 }
 
 fn summarize(task: &Task) -> String {
@@ -83,6 +85,7 @@ fn summarize(task: &Task) -> String {
     let mut reply: Vec<String> = task
         .artifacts
         .iter()
+        .flatten()
         .flat_map(|a| a.parts.iter().filter_map(part_text))
         .collect();
     if reply.is_empty() {
@@ -192,12 +195,12 @@ impl Toolset for A2aTools {
         }
         let context_id = args["context_id"].as_str();
         let task_id = args["task_id"].as_str();
-        let send = client.send_streaming(text, context_id, task_id, |_| {});
+        let send = client.send(text, context_id, task_id, |_| {});
         let task = tokio::select! {
             () = ctx.cancel.cancelled() => {
                 // Best effort: tell the peer to stop, and report what we know.
                 if let Some(t) = task_id {
-                    let _ = client.cancel_task(t).await;
+                    let _ = client.cancel(t).await;
                 }
                 return Ok(ToolOutcome::err("Cancelled."));
             }

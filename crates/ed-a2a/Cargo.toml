@@ -12,6 +12,10 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+# The official A2A SDK (a2aproject/a2a-rs). 0.x, with breaking changes between minor versions.
+a2a = { package = "a2a-lf", version = "=0.4.3" }
+a2a-client = { package = "a2a-client-lf", version = "=0.3.0" }
+a2a-server = { package = "a2a-server-lf", version = "=0.6.0" }
 ed-acp.workspace = true
 agent-client-protocol.workspace = true
 anyhow.workspace = true
@@ -21,11 +25,9 @@ futures.workspace = true
 reqwest = { workspace = true, features = ["rustls"] }
 serde.workspace = true
 serde_json.workspace = true
-time.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 tokio-util.workspace = true
 tracing.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 ed-acp-testkit.workspace = true

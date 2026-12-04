@@ -85,6 +85,7 @@ impl Server {
     async fn rpc(&self, method: &str, params: Value) -> Value {
         self.http
             .post(format!("{}/", self.base))
+            .header("A2A-Version", "1.0")
             .json(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
             .send()
             .await
@@ -95,14 +96,17 @@ impl Server {
     }
 
     async fn say(&self, text: &str, context: Option<&str>, task: Option<&str>) -> Value {
-        self.rpc(
-            "SendMessage",
-            json!({"message": {
-                "messageId": uuid(), "role": "ROLE_USER",
-                "parts": [{"text": text}], "contextId": context, "taskId": task,
-            }}),
-        )
-        .await
+        // Unset fields are left out: the SDK rejects an explicit null.
+        let mut message = json!({
+            "messageId": uuid(), "role": "ROLE_USER", "parts": [{"text": text}],
+        });
+        if let Some(context) = context {
+            message["contextId"] = json!(context);
+        }
+        if let Some(task) = task {
+            message["taskId"] = json!(task);
+        }
+        self.rpc("SendMessage", json!({"message": message})).await
     }
 }
 
@@ -178,6 +182,7 @@ async fn errors_use_the_a2a_codes() {
     let bad = s
         .http
         .post(format!("{}/", s.base))
+        .header("A2A-Version", "1.0")
         .body("{")
         .send()
         .await
@@ -208,6 +213,7 @@ async fn streaming_ends_on_a_terminal_status() {
     let resp = s
         .http
         .post(format!("{}/", s.base))
+        .header("A2A-Version", "1.0")
         .json(&body)
         .send()
         .await
@@ -261,7 +267,14 @@ async fn a_mutating_tool_waits_for_the_caller() {
     );
 
     let garbled = s.say("maybe?", Some(ctx), Some(id)).await;
-    assert_eq!(garbled["error"]["code"], -32602);
+    assert_eq!(
+        garbled["result"]["task"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED",
+        "{garbled}"
+    );
+    assert!(
+        !work.join("out.txt").exists(),
+        "ran on an unreadable answer"
+    );
 
     let done = s.say("allow", Some(ctx), Some(id)).await;
     assert_eq!(
@@ -369,4 +382,121 @@ async fn one_agent_messages_another() {
         content.contains("TASK_STATE_COMPLETED") || content.contains("Completed"),
         "{content}"
     );
+}
+
+#[tokio::test]
+async fn a_bearer_token_guards_everything_but_the_card() {
+    let (b_url, _) = mock(vec![Step::Final("secret answer")]).await;
+    let b = serve(
+        &b_url,
+        &temp_dir("a2a-work"),
+        &[("A2ADEMO_A2A_TOKEN", "s3cret".to_string())],
+        false,
+    )
+    .await;
+    let card = format!("{}/.well-known/agent-card.json", b.base);
+    assert!(b
+        .http
+        .get(&card)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    let refused = b
+        .http
+        .post(format!("{}/", b.base))
+        .header("A2A-Version", "1.0")
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ListTasks", "params": {}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), 401);
+
+    // A peer configured with the token gets through.
+    let (a_url, a_stats) = mock(vec![
+        Step::ToolCall {
+            name: "a2a_send_message",
+            arguments: json!({"agent": "bee", "text": "tell me"}),
+        },
+        Step::Final("relayed"),
+    ])
+    .await;
+    let peers = json!([{"name": "bee", "cardUrl": card, "token": "s3cret"}]).to_string();
+    let a = serve(
+        &a_url,
+        &temp_dir("a2a-work"),
+        &[("A2ADEMO_A2A_PEERS", peers)],
+        true,
+    )
+    .await;
+    a.say("ask bee", None, None).await;
+    let payloads = a_stats.payloads.lock().unwrap();
+    let heard = payloads[1]["messages"].to_string();
+    assert!(heard.contains("secret answer"), "{heard}");
+}
+
+#[tokio::test]
+async fn a_context_keeps_its_conversation() {
+    let (url, stats) = mock(vec![Step::Final("noted")]).await;
+    let s = serve(&url, &temp_dir("a2a-work"), &[], false).await;
+    let first = s.say("my name is Priya", None, None).await;
+    let context = first["result"]["task"]["contextId"].as_str().unwrap();
+    let second = s.say("who am I?", Some(context), None).await;
+    assert_eq!(
+        second["result"]["task"]["status"]["state"], "TASK_STATE_COMPLETED",
+        "{second}"
+    );
+    let payloads = stats.payloads.lock().unwrap();
+    let history = payloads[1]["messages"].to_string();
+    assert!(history.contains("my name is Priya"), "{history}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn canceling_a_running_turn_frees_the_context() {
+    let (url, _) = mock(vec![
+        Step::ToolCall {
+            name: "run_command",
+            arguments: json!({"command": "/bin/sleep 30"}),
+        },
+        Step::Final("done"),
+    ])
+    .await;
+    let shell = [("PATH", "/bin:/usr/bin".to_string())];
+    let s = serve(&url, &temp_dir("a2a-work"), &shell, true).await;
+    let started = s
+        .rpc(
+            "SendMessage",
+            json!({
+                "message": {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": "wait"}]},
+                "configuration": {"returnImmediately": true},
+            }),
+        )
+        .await;
+    let task = &started["result"]["task"];
+    let (id, context) = (
+        task["id"].as_str().unwrap().to_string(),
+        task["contextId"].as_str().unwrap().to_string(),
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let before = std::time::Instant::now();
+    let canceled = s.rpc("CancelTask", json!({"id": id})).await;
+    assert_eq!(
+        canceled["result"]["status"]["state"], "TASK_STATE_CANCELED",
+        "{canceled}"
+    );
+    // The command is stopped, so the same conversation takes a new task.
+    for _ in 0..50 {
+        let next = s.say("again", Some(&context), None).await;
+        if next["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED" {
+            assert!(before.elapsed() < Duration::from_secs(20));
+            let got = s.rpc("GetTask", json!({"id": id})).await;
+            assert_eq!(got["result"]["status"]["state"], "TASK_STATE_CANCELED");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the context stayed busy after the cancel");
 }

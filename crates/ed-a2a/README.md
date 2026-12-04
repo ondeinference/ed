@@ -3,6 +3,11 @@
 Serve any [`ed-acp`](../ed-acp) agent over the [A2A](https://a2a-protocol.org) (Agent2Agent)
 protocol, and let an agent message other A2A agents from a tool.
 
+The protocol is the official Rust SDK, [a2a-rs](https://github.com/a2aproject/a2a-rs)
+(`a2a-lf` 0.4.3, `a2a-server-lf` 0.6.0, `a2a-client-lf` 0.3.0). This crate maps its tasks to
+ACP sessions. The SDK is 0.x, so the versions are pinned exactly. Its server and client pull in
+tonic and prost, which makes a first build noticeably slower; no system `protoc` is needed.
+
 ## Serve an agent
 
 ```rust
@@ -10,7 +15,7 @@ let profile = std::sync::Arc::new(MyProfile);
 ed_a2a::serve_http(profile, ed_a2a::A2aOptions::default()).await?; // 127.0.0.1:9999
 ```
 
-The Agent Card is at `/.well-known/agent-card.json`. The JSON-RPC endpoint at `/` handles
+Callers must send `A2A-Version: 1.0`. The Agent Card is at `/.well-known/agent-card.json`. The JSON-RPC endpoint at `/` handles
 `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `ListTasks`, `CancelTask` and
 `SubscribeToTask`.
 
@@ -24,7 +29,7 @@ The Agent Card is at `/.well-known/agent-card.json`. The JSON-RPC endpoint at `/
 | `refusal` stop reason | `TASK_STATE_REJECTED` |
 
 Tool approval is never skipped. To approve, send a message on the same `taskId` with the text
-`allow` or `reject`, or a data part `{"permission": "<optionId>"}`. `A2aOptions::auto_approve`
+`allow` or `reject`, or a data part `{"permission": "<optionId>"}`. Anything else asks again. `A2aOptions::auto_approve`
 is the same switch as `--yolo` over ACP. Set `bearer_token` to require `Authorization: Bearer`.
 
 ## Call other agents
