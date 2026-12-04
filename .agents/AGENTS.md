@@ -15,6 +15,7 @@ into focused crates; do not merge them.
 | `ed-acp` | ACP v1 server: `Profile` trait, `serve`/`serve_stdio`, sessions, LLM streaming, tool routing, MCP |
 | `ed-acp-tauri` | Hosts an `ed-acp` agent in a Tauri app: in-process `serve` over `Channel::duplex`, permission prompts, `fs/*` inside per-session roots, URL-elicitation sign-in via the system browser, session and config-option commands |
 | `ed-mcp` | MCP integration over `rmcp`: tool namespacing (`mcp__<server>__<tool>`, max 64 bytes), `SharedServer`, `McpExecutor`, timeouts, cancellation |
+| `ed-a2a` | Serves any `ed-acp` `Profile` over A2A (Agent Card, JSON-RPC, SSE; tool approval becomes `INPUT_REQUIRED`) and gives agents `a2a_send_message` to call peers |
 | `ed-acp-tui` | ratatui TUI frontend for ACP agents over stdio |
 | `ed-acp-testkit` | Mock Onde Cloud endpoint + conformance test suite |
 | `ed-agent-ffi` | UniFFI bridge → Apple XCFramework (`FfiEd`, `FfiToolExecutor`, `FfiApprovalHandler`, `FfiEventListener`) |

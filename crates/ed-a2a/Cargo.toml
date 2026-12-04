@@ -1,0 +1,32 @@
+[package]
+name = "ed-a2a"
+description = "Serve any ed-acp agent over the A2A (Agent2Agent) protocol, and call other A2A agents from a tool."
+keywords = ["a2a", "agent", "acp", "onde", "mcp"]
+categories = ["development-tools", "web-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+ed-acp.workspace = true
+agent-client-protocol.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+ed-acp-testkit.workspace = true
+reqwest = { workspace = true }
