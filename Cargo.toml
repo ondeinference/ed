@@ -13,6 +13,8 @@ members = [
     "crates/ed-onde-account",
     "crates/ed-claude",
     "uniffi-bindgen",
+    # The Python SDK, built with maturin.
+    "sdk/python",
 ]
 # Built only for wasm32 with its own lockfile: see examples/web-chat/README.md.
 exclude = ["examples/web-chat"]

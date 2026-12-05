@@ -17,12 +17,15 @@
 mod bridge;
 mod client;
 mod executor;
+mod reply;
 mod server;
 mod tools;
 pub mod types;
 
 /// The A2A wire types, as `a2a-lf` defines them.
 pub use a2a;
+pub use bridge::{Bridge, BridgeEvent};
 pub use client::{A2aClient, A2aPeer};
+pub use reply::{ReplyHook, ReplyInput, ReplyOutcome};
 pub use server::{router, serve_http, A2aOptions};
 pub use tools::{parse_peers, A2aTools};

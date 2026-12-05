@@ -253,6 +253,8 @@ impl LlmConfig {
     }
 }
 
+const MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// A non-2xx answer from the LLM endpoint, with the provider's message pulled out of the body.
 #[derive(Debug, Clone)]
 pub struct EndpointError {
@@ -904,7 +906,8 @@ impl LlmClient {
             return Ok(crate::local::catalog());
         }
         let url = format!("{}/models", self.config.base_url);
-        let mut req = self.http.get(&url);
+        // `session/new` waits on this list, so a silent endpoint must not hold it forever.
+        let mut req = self.http.get(&url).timeout(MODELS_TIMEOUT);
         if let Some(key) = &self.config.api_key {
             req = req.bearer_auth(key);
         }
@@ -915,6 +918,7 @@ impl LlmClient {
             resp = self
                 .http
                 .get(&url)
+                .timeout(MODELS_TIMEOUT)
                 .send()
                 .await
                 .context("sending models request")?;

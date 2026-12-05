@@ -502,8 +502,13 @@ impl AcpServer {
         )
     }
 
-    fn system_prompt(&self, cwd: &Path, roots: &[PathBuf], mcp: &McpToolset) -> String {
-        self.profile.system_prompt(&PromptCtx {
+    fn system_prompt(
+        &self,
+        cwd: &Path,
+        roots: &[PathBuf],
+        mcp: &McpToolset,
+    ) -> anyhow::Result<String> {
+        self.profile.try_system_prompt(&PromptCtx {
             surface: self.surface,
             cwd,
             roots,
@@ -1213,7 +1218,7 @@ impl AcpServer {
 
         let mut messages = vec![json!({
             "role": "system",
-            "content": self.system_prompt(&cwd, &roots, &mcp),
+            "content": self.system_prompt(&cwd, &roots, &mcp)?,
         })];
         messages.extend(history);
 

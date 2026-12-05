@@ -117,6 +117,12 @@ pub trait Profile: Send + Sync + 'static {
     /// The system prompt for one turn.
     fn system_prompt(&self, ctx: &PromptCtx<'_>) -> String;
 
+    /// [`Profile::system_prompt`] for a product whose prompt can fail to build. An error fails
+    /// the turn before the model is asked anything.
+    fn try_system_prompt(&self, ctx: &PromptCtx<'_>) -> anyhow::Result<String> {
+        Ok(self.system_prompt(ctx))
+    }
+
     /// The tools the model may call, besides MCP tools. Include [`WorkspaceTools`] to offer
     /// file and shell access.
     fn toolsets(&self) -> Vec<Arc<dyn Toolset>>;
