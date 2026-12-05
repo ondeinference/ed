@@ -4,12 +4,12 @@ Build an [Ed](https://github.com/edagents/ed) agent in Python. The agent loop, t
 model providers and the A2A protocol are the Rust SDK's (`ed-acp`, `ed-a2a`); Python supplies the
 prompt and the tools. Needs Python 3.11 or later.
 
-Releases go to PyPI as `edagents`, starting with the first SDK release after 1.5.0. Until then,
-install from Git, which builds the extension and needs a Rust toolchain:
-
 ```bash
-pip install "git+https://github.com/edagents/ed#subdirectory=sdk/python"
+pip install edagents
 ```
+
+There are wheels for macOS, Linux and Windows. Anywhere else, pip builds from the sdist, which
+needs a Rust toolchain.
 
 ## An agent with tools
 

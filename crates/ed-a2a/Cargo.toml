@@ -30,5 +30,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-ed-acp-testkit.workspace = true
+# Path-only: cargo-workspaces rewrites a versioned workspace dev-dep, which breaks the --locked publish.
+ed-acp-testkit = { path = "../ed-acp-testkit" }
 reqwest = { workspace = true }
