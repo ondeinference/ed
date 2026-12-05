@@ -4,7 +4,8 @@ Build an [Ed](https://github.com/edagents/ed) agent in Python. The agent loop, t
 model providers and the A2A protocol are the Rust SDK's (`ed-acp`, `ed-a2a`); Python supplies the
 prompt and the tools. Needs Python 3.11 or later.
 
-Not on PyPI yet. Installing from Git builds the extension, so it needs a Rust toolchain:
+Releases go to PyPI as `edagents`, starting with the first SDK release after 1.5.0. Until then,
+install from Git, which builds the extension and needs a Rust toolchain:
 
 ```bash
 pip install "git+https://github.com/edagents/ed#subdirectory=sdk/python"
@@ -57,7 +58,7 @@ not streamed to the caller. If it raises, the task fails and the model's text is
 
 ## Not here yet
 
-Async tools, token streaming from `run`, MCP servers, and wheels on PyPI.
+Async tools, token streaming from `run`, and MCP servers.
 
 ## Develop
 
@@ -68,3 +69,10 @@ uv run pytest
 ```
 
 After a Rust change: `uv sync --reinstall-package edagents`.
+
+## Release
+
+A `vX.Y.Z` tag builds wheels for macOS (arm64, x64), Linux (x64, arm64, manylinux 2.28) and
+Windows (x64), tests each one, and publishes them with the sdist through PyPI Trusted Publishing
+(`.github/workflows/release-sdk-python.yml`, environment `pypi`). Run it by hand with
+`publish` off to check a build without publishing.
