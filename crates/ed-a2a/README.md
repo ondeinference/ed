@@ -32,6 +32,11 @@ Tool approval is never skipped. To approve, send a message on the same `taskId` 
 `allow` or `reject`, or a data part `{"permission": "<optionId>"}`. Anything else asks again. `A2aOptions::auto_approve`
 is the same switch as `--yolo` over ACP. Set `bearer_token` to require `Authorization: Bearer`.
 
+An agent whose answer has a contract of its own sets `A2aOptions::on_reply`, a `ReplyHook` that
+turns each finished, refused or failed turn into the parts of the reply artifact. The model's text
+is then not streamed before the hook has seen it. `A2aOptions::turn_timeout` fails a turn that
+takes too long, creating its session included.
+
 ## Call other agents
 
 ```rust

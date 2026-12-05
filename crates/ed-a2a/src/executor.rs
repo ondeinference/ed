@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use a2a::{
     A2AError, Artifact, Message, Part, PartContent, Role, StreamResponse, Task,
@@ -18,6 +19,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::bridge::{selected, Bridge, BridgeEvent};
+use crate::reply::{ReplyHook, ReplyInput, ReplyOutcome};
 
 const REPLY_ARTIFACT: &str = "reply";
 
@@ -36,6 +38,7 @@ struct Approval {
 
 /// A running turn, as seen by whoever is currently streaming it.
 struct Turn {
+    prompt: String,
     events: mpsc::UnboundedReceiver<TurnEvent>,
     reply: String,
     approval: Option<Approval>,
@@ -56,6 +59,8 @@ struct State {
 struct Shared {
     bridge: Bridge,
     state: Mutex<State>,
+    on_reply: Option<Arc<dyn ReplyHook>>,
+    turn_timeout: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -64,11 +69,17 @@ pub struct EdExecutor {
 }
 
 impl EdExecutor {
-    pub fn new(bridge: Bridge) -> Self {
+    pub fn new(
+        bridge: Bridge,
+        on_reply: Option<Arc<dyn ReplyHook>>,
+        turn_timeout: Option<Duration>,
+    ) -> Self {
         Self {
             shared: Arc::new(Shared {
                 bridge,
                 state: Mutex::default(),
+                on_reply,
+                turn_timeout,
             }),
         }
     }
@@ -150,11 +161,17 @@ impl Shared {
             .cloned();
         let session = match known {
             Some(session) => session,
-            None => self
-                .bridge
-                .new_session()
-                .await
-                .map_err(A2AError::internal)?,
+            None => match self.new_session().await {
+                Ok(session) => session,
+                // With a hook, an agent that cannot start still answers on its own terms.
+                Err(error) if self.on_reply.is_some() => {
+                    let prompt = text_of(&message);
+                    self.finish(&ctx, prompt, String::new(), Err(error), tx)
+                        .await;
+                    return Ok(());
+                }
+                Err(error) => return Err(A2AError::internal(error)),
+            },
         };
         let free = {
             let mut state = self.state.lock().unwrap();
@@ -183,13 +200,23 @@ impl Shared {
             TaskState::Working,
             None,
         )));
+        let prompt = text_of(&message);
         let turn = Turn {
-            events: self.start_turn(ctx.task_id.clone(), session, text_of(&message)),
+            events: self.start_turn(ctx.task_id.clone(), session, prompt.clone()),
+            prompt,
             reply: String::new(),
             approval: None,
         };
         self.stream(ctx, turn, tx).await;
         Ok(())
+    }
+
+    /// A new session within the turn's time limit: it waits on the model list.
+    async fn new_session(&self) -> Result<String, String> {
+        tokio::select! {
+            session = self.bridge.new_session() => session,
+            () = expiry(self.turn_timeout) => Err("the turn timed out".to_string()),
+        }
     }
 
     async fn resume(
@@ -249,9 +276,19 @@ impl Shared {
             let result = {
                 let turn = shared.bridge.prompt(&session, text);
                 tokio::pin!(turn);
+                let deadline = expiry(shared.turn_timeout);
+                tokio::pin!(deadline);
                 loop {
                     tokio::select! {
                         result = &mut turn => break result,
+                        // Not awaiting the turn again: a hung request must not hold the task.
+                        () = &mut deadline => {
+                            shared.bridge.cancel(&session);
+                            // Drop a pending approval, which the agent reads as cancelled.
+                            let parked = shared.state.lock().unwrap().parked.remove(&task_id);
+                            drop(parked);
+                            break Err("the turn timed out".to_string());
+                        }
                         // A send fails once nobody streams this turn any more. Dropping the
                         // event then rejects any approval it carries.
                         Some(event) = agent_rx.recv() => { let _ = tx.send(TurnEvent::Agent(event)); }
@@ -283,7 +320,10 @@ impl Shared {
                 TurnEvent::Agent(BridgeEvent::Text(chunk)) => {
                     let append = !turn.reply.is_empty();
                     turn.reply.push_str(&chunk);
-                    let _ = tx.send(Ok(artifact(&ctx, chunk, append, false)));
+                    // A hook has to see the whole reply before the caller does.
+                    if self.on_reply.is_none() {
+                        let _ = tx.send(Ok(artifact(&ctx, chunk, append, false)));
+                    }
                 }
                 TurnEvent::Agent(BridgeEvent::Tool {
                     id,
@@ -332,15 +372,70 @@ impl Shared {
                     return;
                 }
                 TurnEvent::Done(result) => {
-                    finish(&ctx, turn.reply, result, tx);
+                    self.finish(&ctx, turn.prompt, turn.reply, result, tx).await;
                     return;
                 }
             }
         }
     }
+
+    /// Report how the turn ended, through the product's hook when there is one.
+    async fn finish(
+        &self,
+        ctx: &ExecutorContext,
+        prompt: String,
+        reply: String,
+        result: Result<StopReason, String>,
+        tx: &Events,
+    ) {
+        let outcome = match &result {
+            Ok(StopReason::Cancelled) => None,
+            Ok(StopReason::Refusal) => Some(ReplyOutcome::Refused(reply.clone())),
+            Ok(_) => Some(ReplyOutcome::Completed(reply.clone())),
+            Err(e) => Some(ReplyOutcome::Failed(e.clone())),
+        };
+        if let (Some(hook), Some(outcome)) = (self.on_reply.clone(), outcome) {
+            let input = ReplyInput { prompt, outcome };
+            let replied = tokio::task::spawn_blocking(move || hook.reply(input))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            match replied {
+                Ok(Some(parts)) => {
+                    let _ = tx.send(Ok(artifact_of(ctx, parts, false, true)));
+                    let state = TaskState::Completed;
+                    let _ = tx.send(Ok(status(&ctx.task_id, &ctx.context_id, state, None)));
+                    return;
+                }
+                Ok(None) => {}
+                // A hook that failed has not approved the model's text for the caller.
+                Err(e) => {
+                    tracing::error!("the reply hook failed: {e}");
+                    let message = agent_message(ctx, vec![Part::text("the reply hook failed")]);
+                    let state = TaskState::Failed;
+                    let _ = tx.send(Ok(status(
+                        &ctx.task_id,
+                        &ctx.context_id,
+                        state,
+                        Some(message),
+                    )));
+                    return;
+                }
+            }
+        }
+        report(ctx, reply, result, tx);
+    }
 }
 
-fn finish(ctx: &ExecutorContext, reply: String, result: Result<StopReason, String>, tx: &Events) {
+/// Resolves after `limit`, or never without one.
+async fn expiry(limit: Option<Duration>) {
+    match limit {
+        Some(limit) => tokio::time::sleep(limit).await,
+        None => std::future::pending().await,
+    }
+}
+
+fn report(ctx: &ExecutorContext, reply: String, result: Result<StopReason, String>, tx: &Events) {
     let state = match &result {
         Ok(StopReason::Cancelled) => TaskState::Canceled,
         Ok(StopReason::Refusal) => TaskState::Rejected,
@@ -406,6 +501,15 @@ fn status(
 }
 
 fn artifact(ctx: &ExecutorContext, text: String, append: bool, last: bool) -> StreamResponse {
+    artifact_of(ctx, vec![Part::text(text)], append, last)
+}
+
+fn artifact_of(
+    ctx: &ExecutorContext,
+    parts: Vec<Part>,
+    append: bool,
+    last: bool,
+) -> StreamResponse {
     StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
         task_id: ctx.task_id.clone(),
         context_id: ctx.context_id.clone(),
@@ -413,7 +517,7 @@ fn artifact(ctx: &ExecutorContext, text: String, append: bool, last: bool) -> St
             artifact_id: REPLY_ARTIFACT.into(),
             name: Some("Reply".into()),
             description: None,
-            parts: vec![Part::text(text)],
+            parts,
             metadata: None,
             extensions: None,
         },

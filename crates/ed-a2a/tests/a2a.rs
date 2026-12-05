@@ -500,3 +500,70 @@ async fn canceling_a_running_turn_frees_the_context() {
     }
     panic!("the context stayed busy after the cancel");
 }
+
+fn envelope() -> (&'static str, String) {
+    ("A2ADEMO_ENVELOPE", "1".into())
+}
+
+#[tokio::test]
+async fn a_reply_hook_shapes_the_artifact_and_nothing_streams_before_it() {
+    let (url, _) = mock(vec![Step::Final("raw model text")]).await;
+    let s = serve(&url, &temp_dir("a2a-work"), &[envelope()], false).await;
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "SendStreamingMessage",
+        "params": {"message": {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": "hi"}]}}});
+    let text = s
+        .http
+        .post(format!("{}/", s.base))
+        .header("A2A-Version", "1.0")
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let events: Vec<Value> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .map(|d| serde_json::from_str(d.trim()).unwrap())
+        .collect();
+    let artifacts: Vec<&Value> = events
+        .iter()
+        .filter_map(|e| e["result"].get("artifactUpdate"))
+        .collect();
+    assert_eq!(artifacts.len(), 1, "only the hook's artifact: {text}");
+    let parts = &artifacts[0]["artifact"]["parts"];
+    assert_eq!(parts[0]["text"], "completed: raw model text");
+    assert_eq!(parts[1]["data"]["prompt"], "hi");
+}
+
+#[tokio::test]
+async fn a_reply_hook_answers_when_the_agent_cannot() {
+    // Nothing listens on the endpoint, then no key at all.
+    let dead = format!("http://127.0.0.1:{}/v1", free_port());
+    for extra in [
+        vec![envelope()],
+        vec![envelope(), ("ONDE_API_KEY", String::new())],
+    ] {
+        let s = serve(&dead, &temp_dir("a2a-work"), &extra, false).await;
+        let r = s.say("hi", None, None).await;
+        let task = &r["result"]["task"];
+        assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{r}");
+        assert_eq!(task["artifacts"][0]["parts"][1]["data"]["kind"], "failed");
+    }
+}
+
+#[tokio::test]
+async fn a_hung_model_times_out() {
+    // Accepts the connection and never answers.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", silent.local_addr().unwrap());
+    let extra = [envelope(), ("A2ADEMO_TURN_TIMEOUT_MS", "500".into())];
+    let s = serve(&url, &temp_dir("a2a-work"), &extra, false).await;
+    let r = s.say("hi", None, None).await;
+    assert_eq!(
+        reply_text(&r["result"]["task"]),
+        "failed: the turn timed out",
+        "{r}"
+    );
+}

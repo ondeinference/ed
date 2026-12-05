@@ -7,8 +7,9 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use ed_a2a::{A2aOptions, A2aTools};
+use ed_a2a::{a2a, A2aOptions, A2aTools, ReplyHook, ReplyInput, ReplyOutcome};
 use ed_acp::{llm, AgentInfo, LlmEnv, Profile, PromptCtx, Toolset, WorkspaceTools};
 
 const INFO: AgentInfo = AgentInfo {
@@ -23,6 +24,22 @@ const INFO: AgentInfo = AgentInfo {
 };
 
 struct Demo;
+
+struct Envelope;
+
+impl ReplyHook for Envelope {
+    fn reply(&self, input: ReplyInput) -> Result<Option<Vec<a2a::Part>>, String> {
+        let (kind, text) = match input.outcome {
+            ReplyOutcome::Completed(text) => ("completed", text),
+            ReplyOutcome::Refused(text) => ("refused", text),
+            ReplyOutcome::Failed(text) => ("failed", text),
+        };
+        Ok(Some(vec![
+            a2a::Part::text(format!("{kind}: {text}")),
+            a2a::Part::data(serde_json::json!({ "kind": kind, "prompt": input.prompt })),
+        ]))
+    }
+}
 
 impl Profile for Demo {
     fn info(&self) -> AgentInfo {
@@ -51,6 +68,14 @@ async fn main() -> anyhow::Result<()> {
         bearer_token: std::env::var(INFO.env.var("A2A_TOKEN")).ok(),
         ..A2aOptions::default()
     };
+    // `A2ADEMO_ENVELOPE=1` wraps every finished turn, to show a reply hook.
+    if std::env::var_os(INFO.env.var("ENVELOPE")).is_some() {
+        options.on_reply = Some(Arc::new(Envelope));
+    }
+    options.turn_timeout = std::env::var(INFO.env.var("TURN_TIMEOUT_MS"))
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map(Duration::from_millis);
     if let Some(port) = args.first().filter(|a| !a.starts_with('-')) {
         options.bind.set_port(port.parse()?);
     }

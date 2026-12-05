@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use a2a::{AgentCapabilities, AgentCard, AgentInterface};
 use a2a_server::{
@@ -18,6 +19,7 @@ use ed_acp::Profile;
 
 use crate::bridge::Bridge;
 use crate::executor::EdExecutor;
+use crate::reply::ReplyHook;
 use crate::types::AgentSkill;
 
 /// Where and how an agent is served.
@@ -34,6 +36,10 @@ pub struct A2aOptions {
     pub workdir: PathBuf,
     /// When set, callers must send `Authorization: Bearer <token>`.
     pub bearer_token: Option<String>,
+    /// Rewrites each finished turn before it is reported.
+    pub on_reply: Option<Arc<dyn ReplyHook>>,
+    /// Fail a turn that runs longer than this, including time spent waiting for approval.
+    pub turn_timeout: Option<Duration>,
 }
 
 impl Default for A2aOptions {
@@ -46,6 +52,8 @@ impl Default for A2aOptions {
             auto_approve: false,
             workdir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             bearer_token: None,
+            on_reply: None,
+            turn_timeout: None,
         }
     }
 }
@@ -71,8 +79,11 @@ pub async fn router(profile: Arc<dyn Profile>, opts: A2aOptions) -> anyhow::Resu
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
     let handler = Arc::new(
-        DefaultRequestHandler::new(EdExecutor::new(bridge), InMemoryTaskStore::new())
-            .with_capabilities(card.capabilities.clone()),
+        DefaultRequestHandler::new(
+            EdExecutor::new(bridge, opts.on_reply.clone(), opts.turn_timeout),
+            InMemoryTaskStore::new(),
+        )
+        .with_capabilities(card.capabilities.clone()),
     );
     let mut app =
         jsonrpc_router(handler).merge(agent_card_router(Arc::new(StaticAgentCard::new(card))));
