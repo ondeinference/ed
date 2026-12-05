@@ -1,0 +1,35 @@
+[package]
+name = "ed-a2a"
+description = "Serve any ed-acp agent over the A2A (Agent2Agent) protocol, and call other A2A agents from a tool."
+keywords = ["a2a", "agent", "acp", "onde", "mcp"]
+categories = ["development-tools", "web-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+# The official A2A SDK (a2aproject/a2a-rs). 0.x, with breaking changes between minor versions.
+a2a = { package = "a2a-lf", version = "=0.4.3" }
+a2a-client = { package = "a2a-client-lf", version = "=0.3.0" }
+a2a-server = { package = "a2a-server-lf", version = "=0.6.0" }
+ed-acp.workspace = true
+agent-client-protocol.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Path-only: cargo-workspaces rewrites a versioned workspace dev-dep, which breaks the --locked publish.
+ed-acp-testkit = { path = "../ed-acp-testkit" }
+reqwest = { workspace = true }

@@ -9,9 +9,12 @@ members = [
     "crates/ed-acp-tauri",
     "crates/ed-acp-tui",
     "crates/ed-acp-testkit",
+    "crates/ed-a2a",
     "crates/ed-onde-account",
     "crates/ed-claude",
     "uniffi-bindgen",
+    # The Python SDK, built with maturin.
+    "sdk/python",
 ]
 # Built only for wasm32 with its own lockfile: see examples/web-chat/README.md.
 exclude = ["examples/web-chat"]
@@ -19,12 +22,12 @@ exclude = ["examples/web-chat"]
 # Shared across every crate in the workspace so a release moves one number.
 # `sync-version` tooling (see the Makefile) reads these.
 [workspace.package]
-version = "1.5.0"
+version = "1.6.1"
 edition = "2021"
 rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 authors = ["Onde Inference"]
-repository = "https://github.com/ondeinference/ed"
+repository = "https://github.com/edagents/ed"
 homepage = "https://ondeinference.com"
 
 [workspace.dependencies]
@@ -57,6 +60,7 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 tokio-util = "0.7"
 futures = "0.3"
 anyhow = "1"
+axum = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
@@ -64,14 +68,15 @@ directories = "6"
 base64 = "0.23"
 
 # Internal
-ed-agent = { version = "1.5.0", path = "crates/ed-agent" }
-ed-mcp = { version = "1.5.0", path = "crates/ed-mcp" }
-ed-acp = { version = "1.5.0", path = "crates/ed-acp" }
-ed-acp-tauri = { version = "1.5.0", path = "crates/ed-acp-tauri" }
-ed-acp-tui = { version = "1.5.0", path = "crates/ed-acp-tui" }
-ed-acp-testkit = { version = "1.5.0", path = "crates/ed-acp-testkit" }
-ed-onde-account = { version = "1.5.0", path = "crates/ed-onde-account" }
-ed-claude = { version = "1.5.0", path = "crates/ed-claude" }
+ed-agent = { version = "1.6.1", path = "crates/ed-agent" }
+ed-mcp = { version = "1.6.1", path = "crates/ed-mcp" }
+ed-acp = { version = "1.6.1", path = "crates/ed-acp" }
+ed-acp-tauri = { version = "1.6.1", path = "crates/ed-acp-tauri" }
+ed-acp-tui = { version = "1.6.1", path = "crates/ed-acp-tui" }
+ed-acp-testkit = { version = "1.6.1", path = "crates/ed-acp-testkit" }
+ed-a2a = { version = "1.6.1", path = "crates/ed-a2a" }
+ed-onde-account = { version = "1.6.1", path = "crates/ed-onde-account" }
+ed-claude = { version = "1.6.1", path = "crates/ed-claude" }
 
 # gemm-common (via candle, via onde) depends on sysctl for every
 # `target_vendor = "apple"`, but sysctl 0.6.0 only has a `sys` module behind

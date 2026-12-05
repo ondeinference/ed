@@ -4,3 +4,10 @@
 Cargo.lock.bak
 .DS_Store
 .idea
+
+# sdk/python
+.venv
+__pycache__/
+*.so
+*.pyd
+.pytest_cache

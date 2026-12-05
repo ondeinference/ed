@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Build the wasm package into www/pkg. Serve www/ with any static server:
 #   python3 -m http.server -d www 8080
-# Extra arguments go to `cargo`, e.g. a local onde while it is unreleased:
-#   ./build.sh --config 'patch.crates-io.onde.path="../../../onde"'
+# Extra arguments go to `cargo`, e.g. `./build.sh --offline`.
 set -euo pipefail
 cd "$(dirname "$0")"
 

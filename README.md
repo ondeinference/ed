@@ -69,6 +69,11 @@ Ed ships in apps by Seto Elkahfi, distributed by Splitfire AB.
   <a href="https://www.amazon.com/gp/search?index=mobile-apps&field-brandtextbin=Seto+Elkahfi&search-type=ss"><img src="./assets/badges/amazon-appstore.png" alt="Available at Amazon Appstore" height="40"></a>
 </p>
 
+## Python
+
+[`sdk/python`](sdk/python) is `edagents`: agents with Python tools, served and called over A2A.
+Install it with `pip install edagents`.
+
 ## Docs
 
 Each crate has its own README:

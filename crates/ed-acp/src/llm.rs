@@ -253,6 +253,8 @@ impl LlmConfig {
     }
 }
 
+const MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// A non-2xx answer from the LLM endpoint, with the provider's message pulled out of the body.
 #[derive(Debug, Clone)]
 pub struct EndpointError {
@@ -323,6 +325,40 @@ fn endpoint_error_from_body(source_name: &str, status: u16, body: &str) -> anyho
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A content chunk as Nebius sends it when the request has tools: explicit nulls throughout.
+    #[test]
+    fn chunk_with_null_tool_calls_keeps_its_content() {
+        let data = r#"{"id":"x","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":null,"content":"Hello!","reasoning_content":null,"tool_calls":null},"logprobs":null,"finish_reason":null,"matched_stop":null}],"usage":null}"#;
+        let chunk: Chunk = serde_json::from_str(data).unwrap();
+        let delta = &chunk.choices[0].delta;
+        assert_eq!(delta.content.as_deref(), Some("Hello!"));
+        assert!(delta.tool_calls.is_empty());
+        assert!(chunk.usage.is_none());
+    }
+
+    #[test]
+    fn chunk_with_null_choices_or_delta_is_empty() {
+        let usage_only = r#"{"choices":null,"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}"#;
+        assert!(
+            serde_json::from_str::<Chunk>(usage_only)
+                .unwrap()
+                .choices
+                .is_empty()
+        );
+        let no_delta = r#"{"choices":[{"delta":null,"finish_reason":"stop"}]}"#;
+        let chunk: Chunk = serde_json::from_str(no_delta).unwrap();
+        assert!(chunk.choices[0].delta.content.is_none());
+        assert_eq!(chunk.choices[0].finish_reason.as_deref(), Some("stop"));
+    }
+
+    #[test]
+    fn tool_call_delta_with_null_index_defaults_to_zero() {
+        let data = r#"{"choices":[{"delta":{"tool_calls":[{"index":null,"id":"call_1","function":{"name":"read_inbox","arguments":"{}"}}]}}]}"#;
+        let chunk: Chunk = serde_json::from_str(data).unwrap();
+        let call = &chunk.choices[0].delta.tool_calls[0];
+        assert_eq!((call.index, call.id.as_deref()), (0, Some("call_1")));
+    }
 
     #[test]
     fn endpoint_message_prefers_error_message() {
@@ -708,16 +744,26 @@ pub enum Delta<'a> {
     Reasoning(&'a str),
 }
 
+/// `#[serde(default)]` covers a missing field, not an explicit `null`. Some servers (Nebius,
+/// for one) send `"tool_calls": null` on every content chunk, so a `null` takes the default too.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct Chunk {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     choices: Vec<Choice>,
     usage: Option<Usage>,
 }
 
 #[derive(Deserialize)]
 struct Choice {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     delta: ChunkDelta,
     finish_reason: Option<String>,
 }
@@ -728,13 +774,13 @@ struct ChunkDelta {
     // Non-standard but common (DeepSeek, vLLM, OpenRouter, llama.cpp).
     reasoning_content: Option<String>,
     reasoning: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     tool_calls: Vec<ToolCallDelta>,
 }
 
 #[derive(Deserialize)]
 struct ToolCallDelta {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     index: usize,
     id: Option<String>,
     function: Option<FunctionDelta>,
@@ -860,7 +906,8 @@ impl LlmClient {
             return Ok(crate::local::catalog());
         }
         let url = format!("{}/models", self.config.base_url);
-        let mut req = self.http.get(&url);
+        // `session/new` waits on this list, so a silent endpoint must not hold it forever.
+        let mut req = self.http.get(&url).timeout(MODELS_TIMEOUT);
         if let Some(key) = &self.config.api_key {
             req = req.bearer_auth(key);
         }
@@ -871,6 +918,7 @@ impl LlmClient {
             resp = self
                 .http
                 .get(&url)
+                .timeout(MODELS_TIMEOUT)
                 .send()
                 .await
                 .context("sending models request")?;
