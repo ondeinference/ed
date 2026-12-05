@@ -1,0 +1,4 @@
+# Cargo's default strip of release builds produces a dylib that recent macOS refuses to load
+# ("mis-aligned LINKEDIT string pool"). maturin runs cargo from this directory.
+[profile.release]
+strip = false

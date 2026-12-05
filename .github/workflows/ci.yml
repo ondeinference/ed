@@ -49,6 +49,7 @@ jobs:
             rust:
               - "crates/**"
               - "examples/**"
+              - "sdk/**"
               - "uniffi-bindgen/**"
               - "Cargo.toml"
               - "Cargo.lock"
@@ -98,6 +99,11 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      - name: Test the Python SDK
+        working-directory: ed/sdk/python
+        run: |
+          brew list uv >/dev/null 2>&1 || brew install uv
+          uv run --python 3.12 pytest
 
   check-wasm32:
     name: Check wasm32
