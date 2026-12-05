@@ -72,7 +72,7 @@ Ed ships in apps by Seto Elkahfi, distributed by Splitfire AB.
 ## Python
 
 [`sdk/python`](sdk/python) is `edagents`: agents with Python tools, served and called over A2A.
-It is not on PyPI yet: the next SDK release tag publishes it as `edagents`.
+Install it with `pip install edagents`.
 
 ## Docs
 
